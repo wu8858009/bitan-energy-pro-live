@@ -6,7 +6,7 @@
 <title>碧潭能源管理系統</title>
 <meta name="description" content="碧潭能源管理系統 PRO - 水電瓦斯抄錶與用量分析工具">
 <meta name="theme-color" content="#0d2140">
-<meta name="app-build" content="5.06">
+<meta name="app-build" content="5.07">
 <link rel="manifest" href="manifest.json">
 <script>
 // 依裝置切換版面（不看視窗寬度）：電腦版（desktop/main.py 或電腦瀏覽器）用電腦排版，
@@ -816,6 +816,31 @@
     html.is-desktop .topbar-inner, html.is-desktop .content{max-width:1680px;}
   }
 
+  /* ===== 手機／平板／電腦排版補強 ===== */
+  /* 平板橫向（寬 1024 以上的手機排版）：卡片三欄，不要兩張大卡片撐滿 */
+  @media (min-width:1024px){
+    html.is-mobile #cardList{grid-template-columns:repeat(3,1fr);}
+    html.is-mobile .topbar-inner, html.is-mobile .content{max-width:1280px; margin-left:auto; margin-right:auto;}
+  }
+  /* 電腦版：欄數跟著視窗寬度走（每張卡片至少 290px），視窗拉窄時自動變兩欄、一欄，不會擠到字一個一個斷行 */
+  html.is-desktop #cardList{grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));}
+  /* 用量趨勢圖：平板與電腦的視窗放寬，圖表比較看得清楚 */
+  @media (min-width:700px){
+    #chartOverlay .sheet{max-width:min(820px, 94vw);}
+  }
+  /* 手機橫向（高度很矮）：標題列收起來、上方區塊縮小，讓抄表卡片露出來 */
+  @media (max-height:500px) and (orientation:landscape){
+    html.is-mobile .title-row{display:none;}
+    html.is-mobile .topbar{padding-top:max(8px, env(safe-area-inset-top));}
+    html.is-mobile .control-panel{margin-bottom:8px;}
+    html.is-mobile .search-wrap{margin-bottom:8px;}
+    html.is-mobile .summary-bar{padding:8px 16px;}
+    html.is-mobile .summary-item .val{font-size:18px;}
+    html.is-mobile .summary-item .lbl{margin-bottom:0;}
+    html.is-mobile #cardList{display:grid; grid-template-columns:repeat(2,1fr); gap:12px;}
+    html.is-mobile .meter-card{margin-bottom:0;}
+  }
+
   /* --- 減少動態效果偏好 --- */
   @media (prefers-reduced-motion:reduce){
     *{animation-duration:.001ms !important; transition-duration:.001ms !important;}
@@ -833,7 +858,7 @@
         <div class="topbar-user-name" id="navUserName">--</div>
       </div>
       <h1>碧潭能源管理系統</h1>
-      <span class="pro-badge">PRO v5.06</span>
+      <span class="pro-badge">PRO v5.07</span>
     </div>
 
     <div class="control-panel">
@@ -1075,7 +1100,7 @@
     <div class="sheet-actions">
       <button class="btn-cancel" id="menuCloseBtn">關閉</button>
     </div>
-    <div class="menu-version">碧潭能源管理系統 PRO v5.06 ・ 資料儲存於伺服器</div>
+    <div class="menu-version">碧潭能源管理系統 PRO v5.07 ・ 資料儲存於伺服器</div>
   </div>
 </div>
 

@@ -6,7 +6,7 @@
 <title>碧潭能源管理系統</title>
 <meta name="description" content="碧潭能源管理系統 PRO - 水電瓦斯抄錶與用量分析工具">
 <meta name="theme-color" content="#0d2140">
-<meta name="app-build" content="5.05">
+<meta name="app-build" content="5.06">
 <link rel="manifest" href="manifest.json">
 <script>
 // 依裝置切換版面（不看視窗寬度）：電腦版（desktop/main.py 或電腦瀏覽器）用電腦排版，
@@ -833,7 +833,7 @@
         <div class="topbar-user-name" id="navUserName">--</div>
       </div>
       <h1>碧潭能源管理系統</h1>
-      <span class="pro-badge">PRO v5.05</span>
+      <span class="pro-badge">PRO v5.06</span>
     </div>
 
     <div class="control-panel">
@@ -1075,7 +1075,7 @@
     <div class="sheet-actions">
       <button class="btn-cancel" id="menuCloseBtn">關閉</button>
     </div>
-    <div class="menu-version">碧潭能源管理系統 PRO v5.05 ・ 資料儲存於伺服器</div>
+    <div class="menu-version">碧潭能源管理系統 PRO v5.06 ・ 資料儲存於伺服器</div>
   </div>
 </div>
 
@@ -3707,8 +3707,29 @@
         @media print{ .rpt-toolbar{display:none;} body{padding-top:12px !important;} }` : "";
   const REPORT_TOOLBAR_HTML = REPORT_TOOLBAR_ON ? `<div class="rpt-toolbar"><button type="button" onclick="window.print()">🖨 列印 / 存PDF</button><button type="button" class="rpt-exit" onclick="rptExit()">✕ 退出</button></div><script>function rptExit(){ window.close(); setTimeout(function(){ if(!window.closed){ history.back(); } }, 200); }<\/script>` : "";
 
-  // 報表列印自動縮成一頁：內容比一張 A4 紙高就等比例縮小（列印與 PDF 都會用到縮小後的版面）
-  const REPORT_FIT_ONE_PAGE_JS = `<script>(function(){function fit(){var el=document.querySelector('.paper')||document.body;el.style.zoom='1';var h=el.scrollHeight;var max=1000;if(h>max){el.style.zoom=(max/h).toFixed(3);}}window.addEventListener('load',fit);window.addEventListener('beforeprint',fit);})();<\/script>`;
+  // 報表列印「滿版」：A4 直式、邊界 6mm，列印時把報表等比例放大或縮小，剛好填滿整張紙的寬和高（一頁印完）。
+  // 寬度先算「表格最窄能多窄」決定放大上限，再依內容高度決定縮放；縮放後的寬度一律等於紙張可印寬度。
+  const REPORT_FIT_ONE_PAGE_JS = `<script>(function(){
+var MM=96/25.4,M=6,W=(210-2*M)*MM,H=(297-2*M)*MM*0.985;
+var st=document.createElement('style');
+st.textContent='@page{size:A4 portrait;margin:'+M+'mm}@media print{html,body{margin:0!important;padding:0!important}.paper{max-width:none!important;margin:0!important}.table-wrap{overflow:visible!important}}';
+(document.head||document.documentElement).appendChild(st);
+var saved=null;
+function target(){return document.querySelector('.paper')||document.body;}
+function fit(){var e=target(),b=document.body;
+if(!saved)saved={bp:b.style.padding,bm:b.style.margin};
+b.style.padding='0';b.style.margin='0';
+e.style.zoom='1';e.style.maxWidth='none';e.style.boxSizing='border-box';
+e.style.width='1px';var minW=Math.max(e.scrollWidth,1);var ts=e.querySelectorAll('table,.table-wrap');for(var j=0;j<ts.length;j++)minW=Math.max(minW,ts[j].scrollWidth);
+var zW=W/minW,z=zW;
+for(var i=0;i<3;i++){e.style.width=(W/z)+'px';var h=Math.max(e.scrollHeight,1);z=Math.min(zW,H/h);}
+e.style.width=(W/z)+'px';e.style.zoom=z.toFixed(4);}
+function unfit(){var e=target(),b=document.body;e.style.zoom='';e.style.width='';e.style.maxWidth='';
+if(saved){b.style.padding=saved.bp;b.style.margin=saved.bm;saved=null;}}
+window.addEventListener('beforeprint',fit);window.addEventListener('afterprint',unfit);
+if(window.matchMedia){var mq=window.matchMedia('print');var f=function(q){if(q.matches)fit();else unfit();};if(mq.addEventListener)mq.addEventListener('change',f);else if(mq.addListener)mq.addListener(f);}
+window.__reportFit=fit;
+})();<\/script>`;
 
   // ---- 列印 / 匯出 PDF：開新視窗產生簡潔報表後呼叫列印 ----
   document.getElementById("mExportPdf").addEventListener("click", ()=>{

@@ -19,3 +19,9 @@ desktop/build/
 desktop/dist/
 desktop/__pycache__/
 desktop/*.spec
+
+# 店家資料（私人）：Excel、報表版面檔與產生器不進公開 repo
+*.xlsx
+~$*
+報表版面*.json
+tools/gen_report_layout.py

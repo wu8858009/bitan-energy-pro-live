@@ -323,6 +323,13 @@ function syncData_(c) {
 
 function nonNegative_(v) { return Math.max(0, Number(v) || 0); }
 
+// 會計報表 / 成哥報表的版面（從新版 Excel 產生、在設定裡匯入）：只收看起來像版面的物件，太大就不存
+function reportLayout_(l) {
+  if (!l || typeof l !== "object" || !Array.isArray(l.rows) || !l.rows.length) return null;
+  if (JSON.stringify(l).length > 200000) fail_(400, "報表版面檔太大");
+  return l;
+}
+
 function saveSettings_(c) {
   requirePermission_(c.user, "Edit");
   const b = c.body || {}, price = b.unitPrice || {}, fee = {};
@@ -331,7 +338,8 @@ function saveSettings_(c) {
     if (v > 0) fee[k] = v;
   });
   const s = { unitPrice: { water: nonNegative_(price.water), elec: nonNegative_(price.elec), gas: nonNegative_(price.gas) },
-    gasKgBudget: nonNegative_(b.gasKgBudget), gasKgPerUnit: nonNegative_(b.gasKgPerUnit), managementFee: fee };
+    gasKgBudget: nonNegative_(b.gasKgBudget), gasKgPerUnit: nonNegative_(b.gasKgPerUnit), managementFee: fee,
+    reportLayout: reportLayout_(b.reportLayout) };
   lock_();
   put_("Settings", "app", s);
   return ok_(s);

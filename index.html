@@ -6,7 +6,7 @@
 <title>碧潭能源管理系統</title>
 <meta name="description" content="碧潭能源管理系統 PRO - 水電瓦斯抄錶與用量分析工具">
 <meta name="theme-color" content="#0d2140">
-<meta name="app-build" content="5.04">
+<meta name="app-build" content="5.05">
 <link rel="manifest" href="manifest.json">
 <script>
 // 依裝置切換版面（不看視窗寬度）：電腦版（desktop/main.py 或電腦瀏覽器）用電腦排版，
@@ -833,7 +833,7 @@
         <div class="topbar-user-name" id="navUserName">--</div>
       </div>
       <h1>碧潭能源管理系統</h1>
-      <span class="pro-badge">PRO v5.04</span>
+      <span class="pro-badge">PRO v5.05</span>
     </div>
 
     <div class="control-panel">
@@ -1049,8 +1049,11 @@
       <button type="button" class="menu-tile" id="mExportPdf" title="本期抄錄總表，適合存檔或交接">
         <span class="mt-ic">🖨️</span><span>列印/PDF</span>
       </button>
-      <button type="button" class="menu-tile" id="mExportAccounting" title="逐門市列出各類型用量與金額，適合交接會計">
+      <button type="button" class="menu-tile" id="mExportAccounting" title="碧潭商店街－總費用：逐單位列出水、電、瓦斯、管理費（未稅），照新版 Excel">
         <span class="mt-ic">🧾</span><span>會計報表</span>
+      </button>
+      <button type="button" class="menu-tile" id="mExportBoss" title="管理費收款總表（含稅），照新版 Excel 的成哥版">
+        <span class="mt-ic">📋</span><span>成哥報表</span>
       </button>
       <button type="button" class="menu-tile" id="mExportJson" title="包含所有站點與歷史抄錄紀錄">
         <span class="mt-ic">💾</span><span>匯出備份</span>
@@ -1072,7 +1075,7 @@
     <div class="sheet-actions">
       <button class="btn-cancel" id="menuCloseBtn">關閉</button>
     </div>
-    <div class="menu-version">碧潭能源管理系統 PRO v5.04 ・ 資料儲存於伺服器</div>
+    <div class="menu-version">碧潭能源管理系統 PRO v5.05 ・ 資料儲存於伺服器</div>
   </div>
 </div>
 
@@ -1212,10 +1215,19 @@
       <input type="number" id="setGasKgBudget" placeholder="0" inputmode="decimal" min="0" step="1">
     </div>
     <div class="form-group" style="margin-bottom:6px;">
-      <label>管理費（未稅基數，NT$，依店名）</label>
+      <label>報表版面（會計報表、成哥報表）</label>
+      <div id="reportLayoutStatus" style="font-size:13px; color:var(--ink-soft); margin:2px 0 8px;"></div>
+      <div class="sheet-actions" style="margin-top:0;">
+        <button type="button" class="btn-confirm" id="reportLayoutImportBtn">📥 匯入版面檔</button>
+        <button type="button" class="btn-cancel" id="reportLayoutClearBtn" hidden>移除版面</button>
+      </div>
+      <input type="file" id="reportLayoutFile" accept=".json,application/json" hidden>
+    </div>
+    <div class="form-group" style="margin-bottom:6px;">
+      <label>管理費（未稅，NT$，依報表版面的單位）</label>
     </div>
     <div id="mgmtFeeList"></div>
-    <div style="font-size:12px; color:var(--ink-soft); margin:-4px 0 4px;">PDF 會自動加 5% 稅：管理費 = 未稅基數 × 1.05</div>
+    <div style="font-size:12px; color:var(--ink-soft); margin:-4px 0 4px;">會計報表列未稅金額；成哥報表裡標為含稅的店（例：馬克）會自動 × 1.05</div>
     <div class="sheet-actions">
       <button class="btn-cancel" id="priceSettingsCloseBtn">關閉</button>
     </div>
@@ -1657,7 +1669,7 @@
   const DEFAULT_GAS_KG_PER_UNIT = 4.12;
   // 管理費含稅係數（5% 稅）：PDF 的管理費 = ROUND(未稅基數 × 1.05, 0)
   const MGMT_TAX_RATE = 1.05;
-  let appSettings = {unitPrice:{water:0, elec:0, gas:0}, gasKgBudget:0, gasKgPerUnit:DEFAULT_GAS_KG_PER_UNIT, managementFee:{}};
+  let appSettings = {unitPrice:{water:0, elec:0, gas:0}, gasKgBudget:0, gasKgPerUnit:DEFAULT_GAS_KG_PER_UNIT, managementFee:{}, reportLayout:null};
   function normalizeSettings(raw){
     return {
       unitPrice:{
@@ -1667,7 +1679,9 @@
       },
       gasKgBudget: Number(raw.gasKgBudget) || 0,
       gasKgPerUnit: raw.gasKgPerUnit === undefined ? DEFAULT_GAS_KG_PER_UNIT : (Number(raw.gasKgPerUnit) || 0),
-      managementFee: (raw.managementFee && typeof raw.managementFee === "object") ? raw.managementFee : {}
+      managementFee: (raw.managementFee && typeof raw.managementFee === "object") ? raw.managementFee : {},
+      // 會計報表 / 成哥報表的版面（哪顆錶算哪一列），從新版 Excel 產生後匯入
+      reportLayout: (raw.reportLayout && typeof raw.reportLayout === "object" && Array.isArray(raw.reportLayout.rows)) ? raw.reportLayout : null
     };
   }
   function loadSettings(){
@@ -3579,6 +3593,7 @@
     document.getElementById("setGasKgPerUnit").value = appSettings.gasKgPerUnit;
     document.getElementById("setGasKgBudget").value = appSettings.gasKgBudget || "";
     renderMgmtFeeList();
+    renderReportLayoutStatus();
   }
 
   // 店名：站點名稱第一個「-」前的文字（例：碧水堂-廚 → 碧水堂），沒有「-」就用整個名稱
@@ -3593,15 +3608,24 @@
   }
   function renderMgmtFeeList(){
     const box = document.getElementById("mgmtFeeList");
-    const stores = allStoreNames();
-    if(stores.length === 0){
-      box.innerHTML = `<div class="chart-empty">尚無站點</div>`;
+    const layout = appSettings.reportLayout;
+    if(!isReportLayout(layout)){
+      box.innerHTML = `<div class="chart-empty">匯入報表版面後，這裡會列出每個單位的管理費</div>`;
       return;
     }
-    box.innerHTML = stores.map(s=>`
+    // 每個店家區塊只列第一列（管理費在 Excel 裡也是整個區塊合併一格）
+    const seen = {};
+    const items = [];
+    layout.rows.forEach((r, i)=>{
+      const block = r.block || r.id;
+      if(seen[block] || !r.name) return;
+      seen[block] = true;
+      items.push({i, label: (r.area ? r.area + " " : "") + r.name, fee: r.fee});
+    });
+    box.innerHTML = items.map(it=>`
       <div class="form-group">
-        <label>${escapeHtml(s)}</label>
-        <input type="number" data-store="${escapeHtml(s).replace(/"/g, "&quot;")}" placeholder="0" inputmode="decimal" min="0" step="1" value="${appSettings.managementFee[s] || ""}">
+        <label>${escapeHtml(it.label)}</label>
+        <input type="number" data-row="${it.i}" placeholder="0" inputmode="decimal" min="0" step="1" value="${Number(it.fee) > 0 ? Number(it.fee) : ""}">
       </div>`).join("");
   }
   function bindSettingInput(inputId, applyFn){
@@ -3620,11 +3644,11 @@
     persistSettings();
   });
   document.getElementById("mgmtFeeList").addEventListener("input", e=>{
-    const store = e.target.dataset.store;
-    if(!store) return;
+    const idx = Number(e.target.dataset.row);
+    const layout = appSettings.reportLayout;
+    if(isNaN(idx) || !isReportLayout(layout) || !layout.rows[idx]) return;
     const v = parseFloat(e.target.value);
-    if(isNaN(v) || v <= 0) delete appSettings.managementFee[store];
-    else appSettings.managementFee[store] = v;
+    layout.rows[idx].fee = (isNaN(v) || v <= 0) ? 0 : v;
     persistSettings();
   });
   document.getElementById("menuCloseBtn").addEventListener("click", ()=>menuOverlay.classList.remove("open"));
@@ -3735,126 +3759,369 @@
     setTimeout(()=>printWin.print(), 300);
   });
 
-  // ---- 會計使用報表：逐門市列出水/電/瓦斯用量與金額，附總計，適合交接會計。
-  // 刻意不跟著首頁門市下拉選單走（它現在一次只能選一間門市），這份報表本來就是要
-  // 一次比較所有門市，所以永遠涵蓋全部站點。 ----
-  document.getElementById("mExportAccounting").addEventListener("click", ()=>{
-    const priceWater = appSettings.unitPrice.water || 0;
-    const priceElec = appSettings.unitPrice.elec || 0;
-    const priceGas = appSettings.unitPrice.gas || 0;
-    const kgPerUnit = appSettings.gasKgPerUnit;
-    const hasFee = Object.keys(appSettings.managementFee).length > 0;
-    if(priceWater<=0 && priceElec<=0 && priceGas<=0 && !hasFee){
-      showToast("請先到「設定 → 費用與預算設定」設定單價或管理費，才能算出金額");
-      return;
+  // ==== REPORT-CORE-START ====
+  // 會計報表（碧潭商店街－總費用）與成哥報表（管理費收款總表）：版面照「115年碧潭商店街水電管理明細-新版.xlsx」。
+  // 哪顆錶算在哪一列、管理費多少、哪幾列合成成哥表的一列，都寫在「報表版面」設定裡（存在雲端設定，不寫死在程式）。
+  // 這一段不碰畫面，只吃資料、吐出數字或 HTML，tools 測試會把這段抽出來單獨跑。
+  const REPORT_TYPES = ["water", "elec", "gas"];
+  const REPORT_TAX_RATE = 1.05;
+  // Excel 的 ROUND：四捨五入到整數（加一點點避免 1359.6000001 這種浮點誤差往下掉）
+  function xlRound(n){ return Math.sign(n) * Math.round(Math.abs(n) + 1e-9); }
+  function normMeterNo(s){ return String(s == null ? "" : s).replace(/\s+/g, "").toUpperCase(); }
+  function isReportLayout(l){ return !!(l && typeof l === "object" && Array.isArray(l.rows) && l.rows.length); }
+  function reportEsc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  }
+
+  // sites：站點清單；usageOf(site) 回傳本期用量（度），沒抄就回 null；
+  // prices：{water, elec, gas, gasKgPerUnit}，瓦斯單價以公斤計（度數 × 換算公斤 × 單價），跟 Excel 一樣。
+  // 每顆錶各自 ROUND(用量 × 分攤比例 × 單價)，再加總到列（Excel 的 H 欄 → Q/R/S 欄）。
+  function computeReportData(layout, sites, usageOf, prices){
+    const byNo = new Map();
+    sites.forEach(s=>{
+      const k = s.type + "|" + normMeterNo(s.meterNo);
+      if(normMeterNo(s.meterNo) && !byNo.has(k)) byNo.set(k, s);
+    });
+    const usedSiteIds = new Set();
+    const missing = [];      // 版面上有、系統找不到的錶
+    const unrecorded = [];   // 找得到站點但本期還沒抄
+    const rows = layout.rows.map(row=>{
+      const out = {id:row.id, area:row.area || "", name:row.name || "", block:row.block || row.id,
+        receivable: row.receivable !== false, water:0, elec:0, gas:0,
+        has:{water:false, elec:false, gas:false},
+        fee: Math.max(0, Number(row.fee) || 0), other: Math.max(0, Number(row.other) || 0)};
+      (row.meters || []).forEach(m=>{
+        if(REPORT_TYPES.indexOf(m.type) < 0) return;
+        out.has[m.type] = true;
+        const nos = [m.no].concat(m.alt || []).filter(Boolean);
+        let site = null;
+        for(const n of nos){
+          site = byNo.get(m.type + "|" + normMeterNo(n)) || null;
+          if(site) break;
+        }
+        if(!site){ missing.push({row: row.name || row.area || row.id, type: m.type, no: m.no || ""}); return; }
+        usedSiteIds.add(site.id);
+        const u = usageOf(site);
+        if(u === null || u === undefined || isNaN(u)){ unrecorded.push(site); return; }
+        let qty = u * (Number(m.share) || 1);
+        if(m.type === "gas") qty = qty * (Number(prices.gasKgPerUnit) || 0);
+        out[m.type] += xlRound(qty * (Number(prices[m.type]) || 0));
+      });
+      out.subtotal = out.water + out.elec + out.gas + out.fee + out.other;
+      return out;
+    });
+    // 應收合計(未稅)：同一個區塊（同一個店家）的小計加總，顯示在區塊第一列
+    const blockTotal = {}, blockSize = {};
+    rows.forEach(r=>{
+      blockTotal[r.block] = (blockTotal[r.block] || 0) + r.subtotal;
+      blockSize[r.block] = (blockSize[r.block] || 0) + 1;
+    });
+    const sumOf = list=>{
+      const t = {water:0, elec:0, gas:0, fee:0, other:0, subtotal:0};
+      list.forEach(r=>{ Object.keys(t).forEach(k=>{ t[k] += r[k]; }); });
+      return t;
+    };
+    const unusedSites = sites.filter(s=>!usedSiteIds.has(s.id));
+    return {rows, blockTotal, blockSize, total: sumOf(rows), receivable: sumOf(rows.filter(r=>r.receivable)),
+      missing, unrecorded, unusedSites};
+  }
+
+  // 成哥報表：把總費用的幾列合成一列；tax 的列每一項各自 ROUND(金額 × 1.05)（例：馬克三間店）
+  function computeBossData(layout, data){
+    const byId = {};
+    data.rows.forEach(r=>{ byId[r.id] = r; });
+    const boss = (layout.boss && layout.boss.rows) || [];
+    const rows = boss.map(b=>{
+      const types = Array.isArray(b.types) && b.types.length ? b.types : REPORT_TYPES;
+      const src = (b.rows || []).map(id=>byId[id]).filter(Boolean);
+      const out = {label: b.label || "", note: b.note || "", adjust: !!b.adjust, tax: !!b.tax,
+        water:0, elec:0, gas:0, fee:0, extra:0, other:0, has:{water:false, elec:false, gas:false, fee:false}};
+      src.forEach(r=>{
+        types.forEach(t=>{ out[t] += r[t]; if(r.has[t]) out.has[t] = true; });
+        out.fee += r.fee; out.other += r.other;
+        if(r.fee > 0) out.has.fee = true;
+      });
+      if(out.tax){
+        ["water", "elec", "gas", "fee", "other"].forEach(k=>{ out[k] = xlRound(out[k] * REPORT_TAX_RATE); });
+      }
+      out.subtotal = out.water + out.elec + out.gas + out.fee + out.extra + out.other;
+      return out;
+    });
+    const byLabel = {};
+    rows.forEach(r=>{ byLabel[r.label] = r; });
+    boss.forEach((b, i)=>{
+      if(Array.isArray(b.noteSum)) rows[i].noteValue = b.noteSum.reduce((s, l)=>s + (byLabel[l] ? byLabel[l].subtotal : 0), 0);
+    });
+    const keys = ["water", "elec", "gas", "fee", "extra", "other", "subtotal"];
+    const subtotal = {}; keys.forEach(k=>{ subtotal[k] = rows.reduce((s, r)=>s + r[k], 0); });
+    const order = (layout.boss && layout.boss.adjustOrder) || rows.filter(r=>r.adjust).map(r=>r.label);
+    const adjustments = order.map(l=>byLabel[l]).filter(r=>r && r.adjust);
+    const due = {}; keys.forEach(k=>{ due[k] = subtotal[k] - adjustments.reduce((s, r)=>s + r[k], 0); });
+    return {rows, subtotal, adjustments, due};
+  }
+
+  // 年月顯示：2026-07 → 115年07月；製表日期 → 115.08.17
+  function rocMonthLabel(monthKey){
+    const [y, m] = String(monthKey).split("-");
+    return `${Number(y) - 1911}年${String(Number(m)).padStart(2, "0")}月`;
+  }
+  function rocDateLabel(d){
+    return `${d.getFullYear() - 1911}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function reportMoney(n){ return n ? Math.round(n).toLocaleString("en-US") : "-"; }
+
+  // 版面上找不到的錶、沒列進報表的站點、還沒抄的錶：只在畫面上提醒，列印時不印
+  function reportWarningsHtml(data){
+    const parts = [];
+    const typeLabel = {water:"水", elec:"電", gas:"瓦斯"};
+    if(data.unrecorded.length) parts.push(`<div>⚠ 本期還沒抄錄（金額以 0 計）：${data.unrecorded.map(s=>reportEsc(s.site || s.meterNo)).join("、")}</div>`);
+    const missingKnown = data.missing.filter(m=>m.no);
+    if(missingKnown.length) parts.push(`<div>⚠ 報表版面上的錶號在系統裡找不到（金額以 0 計）：${missingKnown.map(m=>reportEsc(`${m.row} ${typeLabel[m.type]} ${m.no}`)).join("、")}</div>`);
+    if(data.unusedSites.length) parts.push(`<div>ℹ 這些站點沒有列在報表版面裡，不計入：${data.unusedSites.map(s=>reportEsc(`${s.site || ""}（${s.meterNo || "無錶號"}）`)).join("、")}</div>`);
+    return parts.length ? `<div class="warn no-print">${parts.join("")}</div>` : "";
+  }
+
+  const REPORT_BASE_CSS = `
+        body{font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:#000; margin:0; padding:24px;}
+        .paper{max-width:900px; margin:0 auto;}
+        .table-wrap{overflow-x:auto;}
+        table{width:100%; border-collapse:collapse; font-size:14px;}
+        th,td{border:1px solid #000; padding:6px 6px; white-space:nowrap;}
+        th{text-align:center; font-weight:400; border-top:2px solid #000; border-bottom:2px solid #000;}
+        td.name{text-align:left;} td.num{text-align:right;} td.c{text-align:center;}
+        .warn{margin:14px 0 0; padding:10px 12px; background:#fff7e0; border:1px solid #f0c36d; border-radius:8px; font-size:13px; line-height:1.6;}
+        @media print{ body{padding:0;} .no-print{display:none !important;} }`;
+
+  // 會計報表：照 Excel 月份工作表右半邊「碧潭商店街－總費用」（O～W 欄），金額未稅
+  function renderAccountingHtml(layout, data, opt){
+    const acc = layout.accounting || {};
+    const cell = (has, n)=>has ? reportMoney(n) : "";
+    // 區域欄：相鄰同一個區域合併成一格（跟 Excel 的合併儲存格一樣）
+    const areaSpan = {};
+    for(let i = 0; i < data.rows.length; ){
+      let j = i + 1;
+      while(j < data.rows.length && data.rows[j].area && data.rows[j].area === data.rows[i].area && data.rows[j].block === data.rows[i].block) j++;
+      areaSpan[i] = j - i;
+      i = j;
     }
-
-    const readings = loadReadings(currentMonthKey);
-    const byGroup = {};
-    sites.forEach(site=>{
-      // 門市列以站點名稱前的店名分組（例：碧水堂-廚 → 碧水堂）
-      const group = storeNameOf(site);
-      if(!byGroup[group]) byGroup[group] = {water:0, elec:0, gas:0, types:new Set()};
-      const prevVal = getPrevValue(site);
-      const r = readings[site.id];
-      if(!r || r.curr === "" || r.curr === undefined || prevVal === null) return;
-      const usage = computeEffectiveCurr(prevVal, r.curr, meterMaxFor(site)) - prevVal;
-      if(isNaN(usage)) return;
-      byGroup[group][site.type] += usage;
-      byGroup[group].types.add(site.type);
+    const seenBlock = {};
+    let body = "";
+    data.rows.forEach((r, i)=>{
+      const named = !!r.name;
+      let tr = "<tr>";
+      if(areaSpan[i]) tr += `<td class="c" rowspan="${areaSpan[i]}">${reportEsc(r.area)}</td>`;
+      tr += `<td class="name">${reportEsc(r.name)}</td>
+        <td class="num">${cell(r.has.water, r.water)}</td>
+        <td class="num">${cell(r.has.elec, r.elec)}</td>
+        <td class="num">${cell(r.has.gas, r.gas)}</td>
+        <td class="num">${named || r.fee ? reportMoney(r.fee) : ""}</td>
+        <td class="num">${named || r.other ? reportMoney(r.other) : ""}</td>
+        <td class="num">${r.subtotal || named ? reportMoney(r.subtotal) : ""}</td>`;
+      if(!seenBlock[r.block]){
+        seenBlock[r.block] = true;
+        tr += `<td class="num total-cell" rowspan="${data.blockSize[r.block]}">${reportMoney(data.blockTotal[r.block])}</td>`;
+      }
+      body += tr + "</tr>";
     });
-    const groups = Object.keys(byGroup).sort((a,b)=>a.localeCompare(b,"zh-Hant"));
+    const totalRow = (label, t)=>`<tr class="total"><td class="c" colspan="2">${reportEsc(label)}</td>
+        <td class="num">${reportMoney(t.water)}</td><td class="num">${reportMoney(t.elec)}</td><td class="num">${reportMoney(t.gas)}</td>
+        <td class="num">${reportMoney(t.fee)}</td><td class="num">${reportMoney(t.other)}</td>
+        <td class="num">${reportMoney(t.subtotal)}</td><td class="num">${reportMoney(t.subtotal)}</td></tr>`;
+    const p = opt.prices;
+    return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8">
+      <title>${reportEsc(acc.title || "碧潭商店街－總費用")} ${opt.monthLabel}</title>
+      <style>
+        @page{size:A4 portrait; margin:10mm;}
+        ${REPORT_BASE_CSS}
+        .title{text-align:center; font-size:22px; letter-spacing:.12em; margin-bottom:6px;}
+        .meta{display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; font-size:14px; margin-bottom:6px;}
+        .prices{font-size:12px; color:#333;}
+        td.total-cell{vertical-align:middle; font-weight:700;}
+        tr.total td{font-weight:700; border-top:2px solid #000;}
+        .foot{display:flex; justify-content:flex-end; margin-top:18px; font-size:14px;}
+        ${opt.extraCss || ""}
+      </style></head><body>${opt.toolbarHtml || ""}${opt.fitJs || ""}
+      <div class="paper">
+        <div class="title">${reportEsc(acc.title || "碧潭商店街－總費用")}</div>
+        <div class="meta">
+          <span>款項月份：${opt.monthLabel}　（金額未稅）</span>
+          <span class="prices">水 ${p.water}/度、電 ${p.elec}/度、瓦斯 ${p.gas}/公斤（1 度 = ${p.gasKgPerUnit} 公斤）</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>區域</th><th>單位</th><th>水費</th><th>電費</th><th>瓦斯費</th><th>管理費</th><th>其他</th><th>應收小計</th><th>應收合計(未稅)</th></tr></thead>
+            <tbody>${body}
+              ${totalRow("總　計", data.total)}
+              ${totalRow(acc.receivableLabel || "應收總計", data.receivable)}
+            </tbody>
+          </table>
+        </div>
+        ${reportWarningsHtml(data)}
+        <div class="foot"><div>製表日期：${opt.printDate}</div></div>
+      </div>
+      </body></html>`;
+  }
 
-    // 版面依照「管理費收款總表」：只放金額、取整數；沒有資料的欄位留白，金額為 0 顯示 "-"
-    const money = n => n ? Math.round(n).toLocaleString("en-US") : "-";
-    const amtCell = (has, n) => has ? money(n) : "";
-    const sum = {water:0, elec:0, gas:0, fee:0, subtotal:0};
-    let rows = "";
-    groups.forEach(g=>{
-      const u = byGroup[g];
-      // 瓦斯以公斤計價：度數 × 換算係數 = 公斤，再乘以瓦斯單價（與抄表試算表一致）
-      const wAmt = Math.round(u.water * priceWater);
-      const eAmt = Math.round(u.elec * priceElec);
-      const gAmt = Math.round(u.gas * kgPerUnit * priceGas);
-      // 管理費 = ROUND(未稅基數 × 1.05, 0)；沒有設定基數的店留白、不計入小計
-      const base = appSettings.managementFee[g] || 0;
-      const fee = base > 0 ? Math.round(base * MGMT_TAX_RATE) : 0;
-      const subtotal = wAmt + eAmt + gAmt + fee;
-      sum.water += wAmt; sum.elec += eAmt; sum.gas += gAmt; sum.fee += fee; sum.subtotal += subtotal;
-      rows += `<tr>
-        <td class="name">${escapeHtml(g)}</td>
-        <td class="num">${amtCell(u.types.has("water"), wAmt)}</td>
-        <td class="num">${amtCell(u.types.has("elec"), eAmt)}</td>
-        <td class="num">${amtCell(u.types.has("gas"), gAmt)}</td>
-        <td class="num">${fee ? money(fee) : ""}</td><td></td><td></td>
-        <td class="num">${money(subtotal)}</td>
-        <td></td>
+  // 成哥報表：照 Excel「總表【成哥版】」管理費收款總表（小計 → 調整 → 應收合計）
+  function renderBossHtml(layout, data, bossData, opt){
+    const b = layout.boss || {};
+    const cell = (has, n)=>has ? reportMoney(n) : "";
+    const line = (r, cls)=>`<tr${cls ? ` class="${cls}"` : ""}>
+        <td class="name">${reportEsc(r.label)}</td>
+        <td class="num">${cell(r.has.water, r.water)}</td>
+        <td class="num">${cell(r.has.elec, r.elec)}</td>
+        <td class="num">${cell(r.has.gas, r.gas)}</td>
+        <td class="num">${cell(r.has.fee, r.fee)}</td>
+        <td class="num">${r.extra ? reportMoney(r.extra) : ""}</td>
+        <td class="num">${r.other ? reportMoney(r.other) : ""}</td>
+        <td class="num">${reportMoney(r.subtotal)}</td>
+        <td class="note">${r.noteValue !== undefined ? reportMoney(r.noteValue) : reportEsc(r.note)}</td>
       </tr>`;
-    });
-
-    // 年月用民國年（2026 → 115年），製表日期同樣用民國年
-    const [yearKey, monthKey] = currentMonthKey.split("-");
-    const monthLabel = `${Number(yearKey) - 1911}年${Number(monthKey)}月`;
-    const now = new Date();
-    const printDate = `${now.getFullYear() - 1911}.${String(now.getMonth() + 1).padStart(2, "0")}.${String(now.getDate()).padStart(2, "0")}`;
-
-    const printWin = window.open("", "_blank");
-    printWin.document.write(`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8">
-      <title>碧潭 商店街 管理費收款總表 ${monthLabel}</title>
+    const sumLine = (label, t, cls)=>`<tr class="${cls}"><td class="name">${label}</td>
+        <td class="num">${reportMoney(t.water)}</td><td class="num">${reportMoney(t.elec)}</td><td class="num">${reportMoney(t.gas)}</td>
+        <td class="num">${reportMoney(t.fee)}</td><td class="num">${reportMoney(t.extra)}</td><td class="num">${reportMoney(t.other)}</td>
+        <td class="num">${reportMoney(t.subtotal)}</td><td></td></tr>`;
+    const adjLine = r=>`<tr class="adj"><td class="name">${reportEsc(r.label)}</td>
+        <td class="num">${reportMoney(r.water)}</td><td class="num">${reportMoney(r.elec)}</td><td class="num">${reportMoney(r.gas)}</td>
+        <td class="num">${reportMoney(r.fee)}</td><td class="num">${reportMoney(r.extra)}</td><td class="num">${reportMoney(r.other)}</td>
+        <td class="num">${reportMoney(r.subtotal)}</td><td class="note">${reportEsc(r.note)}</td></tr>`;
+    return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8">
+      <title>${reportEsc(b.title || "碧潭 商店街")} ${reportEsc(b.subtitle || "管理費收款總表")} ${opt.monthLabel}</title>
       <style>
         @page{size:A4 portrait; margin:12mm;}
-        body{font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; color:#000; margin:0; padding:24px;}
-        .paper{max-width:860px; margin:0 auto;}
+        ${REPORT_BASE_CSS}
         .title{text-align:center; font-size:24px; letter-spacing:.15em;}
         .subtitle{text-align:center; font-size:24px; letter-spacing:.15em; margin:4px 0 14px;}
         .meta{display:flex; justify-content:space-between; align-items:center; font-size:15px; margin-bottom:6px;}
         .tax{background:#ffff00; padding:3px 18px;}
-        .table-wrap{overflow-x:auto;}
-        table{width:100%; min-width:680px; border-collapse:collapse; font-size:14px;}
-        th,td{border:1px solid #000; padding:7px 6px; white-space:nowrap;}
-        th{text-align:center; font-weight:400; border-top:2px solid #000; border-bottom:2px solid #000;}
-        td.name{text-align:left;}
-        td.num{text-align:right;}
-        tr.total td{font-weight:700; border-top:2px solid #000; border-bottom:2px solid #000;}
-        .note{font-size:12px; color:#333; margin-top:10px;}
+        td.note{text-align:left; font-size:13px;}
+        tr.sub td, tr.due td{font-weight:700; border-top:2px solid #000; border-bottom:2px solid #000;}
+        tr.adj-title td{border-left:none; border-right:none; padding-top:12px;}
         .foot{display:flex; justify-content:space-between; align-items:flex-end; margin-top:28px; font-size:15px;}
         .sign-line{display:inline-block; width:180px; border-bottom:1px solid #000;}
-        @media print{ body{padding:0;} }
-        ${REPORT_TOOLBAR_CSS}
-      </style></head><body>${REPORT_TOOLBAR_HTML}${REPORT_FIT_ONE_PAGE_JS}
+        .preparer{font-size:15px; margin-bottom:6px;}
+        ${opt.extraCss || ""}
+      </style></head><body>${opt.toolbarHtml || ""}${opt.fitJs || ""}
       <div class="paper">
-        <div class="title">碧潭 商店街</div>
-        <div class="subtitle">管理費收款總表</div>
+        <div class="title">${reportEsc(b.title || "碧潭 商店街")}</div>
+        <div class="subtitle">${reportEsc(b.subtitle || "管理費收款總表")}</div>
         <div class="meta">
-          <span>年月：${monthLabel}</span>
+          <span>年月：${opt.monthLabel}</span>
           <span class="tax">此為含稅金額</span>
         </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>店別/項目</th><th>水費</th><th>電費</th><th>瓦斯費</th><th>管理費</th><th>增加費用</th><th>其他</th><th>小計</th><th>備註</th></tr></thead>
-            <tbody>${rows}
-              <tr class="total">
-                <td class="name">應收合計</td>
-                <td class="num">${money(sum.water)}</td>
-                <td class="num">${money(sum.elec)}</td>
-                <td class="num">${money(sum.gas)}</td>
-                <td class="num">${money(sum.fee)}</td><td></td><td></td>
-                <td class="num">${money(sum.subtotal)}</td>
-                <td></td>
-              </tr>
+            <tbody>
+              ${bossData.rows.map(r=>line(r)).join("")}
+              ${sumLine("小計", bossData.subtotal, "sub")}
+              <tr class="adj-title"><td class="name" colspan="9">調整:</td></tr>
+              ${bossData.adjustments.map(adjLine).join("")}
+              ${sumLine("應收合計", bossData.due, "due")}
             </tbody>
           </table>
         </div>
-        <div class="note">單價：水 $${formatNum(priceWater)}/度、電 $${formatNum(priceElec)}/度、瓦斯 $${formatNum(priceGas)}/公斤（1 度 = ${kgPerUnit} 公斤）｜ 管理費 = 未稅基數 × 1.05（含 5% 稅）</div>
+        ${reportWarningsHtml(data)}
         <div class="foot">
           <div>覆核：<span class="sign-line"></span></div>
-          <div>製表日期：${printDate}</div>
+          <div style="text-align:right">${b.preparer ? `<div class="preparer">${reportEsc(b.preparer)}</div>` : ""}<div>製表日期:${opt.printDate}</div></div>
         </div>
       </div>
-      </body></html>`);
+      </body></html>`;
+  }
+  // ==== REPORT-CORE-END ====
+
+  // ---- 會計報表 / 成哥報表：永遠涵蓋全部站點（不跟首頁門市下拉選單走），依「報表版面」設定計算 ----
+  function reportPrices(){
+    return {water: appSettings.unitPrice.water || 0, elec: appSettings.unitPrice.elec || 0,
+      gas: appSettings.unitPrice.gas || 0, gasKgPerUnit: appSettings.gasKgPerUnit};
+  }
+  function siteUsageThisMonth(readings){
+    return site=>{
+      const prevVal = getPrevValue(site);
+      const r = readings[site.id];
+      if(!r || r.curr === "" || r.curr === undefined || prevVal === null) return null;
+      const usage = computeEffectiveCurr(prevVal, r.curr, meterMaxFor(site)) - prevVal;
+      return isNaN(usage) ? null : usage;
+    };
+  }
+  function prepareReport(){
+    const layout = appSettings.reportLayout;
+    if(!isReportLayout(layout)){
+      showToast("請先到「設定 → 費用與預算設定」匯入報表版面（由新版 Excel 產生的版面檔）");
+      return null;
+    }
+    const prices = reportPrices();
+    if(prices.water <= 0 && prices.elec <= 0 && prices.gas <= 0){
+      showToast("請先到「設定 → 費用與預算設定」設定單價，才能算出金額");
+      return null;
+    }
+    const data = computeReportData(layout, sites, siteUsageThisMonth(loadReadings(currentMonthKey)), prices);
+    const opt = {prices, monthLabel: rocMonthLabel(currentMonthKey), printDate: rocDateLabel(new Date()),
+      toolbarHtml: REPORT_TOOLBAR_HTML, fitJs: REPORT_FIT_ONE_PAGE_JS, extraCss: REPORT_TOOLBAR_CSS};
+    return {layout, data, opt};
+  }
+  function openReportWindow(html){
+    const printWin = window.open("", "_blank");
+    printWin.document.write(html);
     printWin.document.close();
     printWin.focus();
     setTimeout(()=>printWin.print(), 300);
+  }
+  document.getElementById("mExportAccounting").addEventListener("click", ()=>{
+    const rep = prepareReport();
+    if(rep) openReportWindow(renderAccountingHtml(rep.layout, rep.data, rep.opt));
+  });
+  document.getElementById("mExportBoss").addEventListener("click", ()=>{
+    const rep = prepareReport();
+    if(rep) openReportWindow(renderBossHtml(rep.layout, rep.data, computeBossData(rep.layout, rep.data), rep.opt));
+  });
+
+  // ---- 報表版面：匯入 / 移除（版面檔由 tools/gen_report_layout.py 從新版 Excel 產生）----
+  function renderReportLayoutStatus(){
+    const box = document.getElementById("reportLayoutStatus");
+    const l = appSettings.reportLayout;
+    box.textContent = isReportLayout(l)
+      ? `已設定：${l.source || "報表版面"}（${l.rows.length} 列，成哥表 ${(l.boss && l.boss.rows || []).length} 列）`
+      : "尚未設定：會計報表與成哥報表需要先匯入版面檔";
+    document.getElementById("reportLayoutClearBtn").hidden = !isReportLayout(l);
+  }
+  document.getElementById("reportLayoutImportBtn").addEventListener("click", ()=>{
+    document.getElementById("reportLayoutFile").click();
+  });
+  document.getElementById("reportLayoutFile").addEventListener("change", async e=>{
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if(!file) return;
+    let layout;
+    try{
+      layout = JSON.parse(await file.text());
+    }catch(err){
+      showToast("版面檔格式錯誤，無法讀取");
+      return;
+    }
+    if(!layout || layout.kind !== "bitan-report-layout" || !isReportLayout(layout)){
+      showToast("這不是報表版面檔");
+      return;
+    }
+    appSettings.reportLayout = layout;
+    const p = layout.prices || {};
+    if(p.water || p.elec || p.gas){
+      const msg = `要把單價一起改成版面檔裡的數字嗎？\n水 ${p.water}/度、電 ${p.elec}/度、瓦斯 ${p.gas}/公斤、1 度 = ${p.gasKgPerUnit} 公斤`;
+      if(confirm(msg)){
+        appSettings.unitPrice = {water: Number(p.water) || 0, elec: Number(p.elec) || 0, gas: Number(p.gas) || 0};
+        if(p.gasKgPerUnit !== undefined) appSettings.gasKgPerUnit = Number(p.gasKgPerUnit) || 0;
+      }
+    }
+    persistSettings();
+    syncSettingsUI();
+    showToast("已匯入報表版面");
+  });
+  document.getElementById("reportLayoutClearBtn").addEventListener("click", ()=>{
+    if(!confirm("確定移除報表版面？移除後會計報表與成哥報表要重新匯入才能產生。")) return;
+    appSettings.reportLayout = null;
+    persistSettings();
+    syncSettingsUI();
   });
 
   // ---- 匯出完整備份 JSON（站點、各月讀數、上期補正、每日讀數；照片本身仍在雲端硬碟，備份只記錄對應關係）----
